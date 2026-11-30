@@ -100,9 +100,9 @@ if ! swiftc -O "$BUILD_DIR/main.swift" -o "$BUILD_DIR/$APP_NAME" -framework AppK
     printf '%b\n' "  ${GREY}Falling back to downloading pre-built release...${NC}"
     rm -f "$COMPILE_ERR"
 
-    ZIP_URL="https://github.com/arunofhyd/JobsMonitor/releases/download/v${APP_VERSION}/JobsMonitor.zip"
+    ZIP_URL="https://github.com/arunofhyd/JobsMonitor/releases/latest/download/JobsMonitor.zip"
     if ! curl -fsSL "$ZIP_URL" -o "$BUILD_DIR/JobsMonitor.zip"; then
-        ZIP_URL="https://github.com/arunofhyd/JobsMonitor/releases/latest/download/JobsMonitor.zip"
+        ZIP_URL="https://github.com/arunofhyd/JobsMonitor/releases/download/v${APP_VERSION}/JobsMonitor.zip"
         curl -fsSL "$ZIP_URL" -o "$BUILD_DIR/JobsMonitor.zip" || { fail "Download failed."; exit 1; }
     fi
 
@@ -186,7 +186,12 @@ fi
 # ---- Step 5: Install to /Applications & setup LaunchAgent ----------------
 step "Installing Jobs Monitor to /Applications…"
 
-pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+pkill -9 -x "$APP_NAME" >/dev/null 2>&1 || true
+attempts=0
+while [ "$attempts" -lt 10 ] && pgrep -x "$APP_NAME" >/dev/null 2>&1; do
+    sleep 0.5
+    attempts=$((attempts + 1))
+done
 TARGET_APP="/Applications/$APP_NAME.app"
 INSTALLED=false
 
@@ -496,6 +501,15 @@ INSTEOF
 
 if swiftc -O -o Installer Installer.swift -framework Cocoa >/dev/null 2>&1; then
     ./Installer "$APP_BUNDLE"
+else
+    if osascript -e "do shell script \"rm -rf '$TARGET_APP'; cp -R '$APP_BUNDLE' '/Applications/'\" with administrator privileges"; then
+        xattr -dr com.apple.quarantine "$TARGET_APP" >/dev/null 2>&1 || true
+        INSTALLED_VER=$(defaults read "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || echo "$APP_VERSION")
+        ok "Jobs Monitor ($INSTALLED_VER) installed to /Applications."
+    else
+        fail "Installation failed. Administrator privileges are required to copy into /Applications."
+        exit 1
+    fi
 fi
 setup_launch_agent
 printf "\n"
